@@ -3,7 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
-import { issueFilterProjects, issueListTargets, issuesSearchFromUrl } from "./issuesSearch.logic";
+import {
+  issueFilterProjects,
+  issueListTargets,
+  issueProjectRowFilter,
+  issuesSearchFromUrl,
+} from "./issuesSearch.logic";
 
 describe("issuesSearchFromUrl", () => {
   it("replaces a malformed filter instead of letting the raw value through", () => {
@@ -84,5 +89,31 @@ describe("issueFilterProjects", () => {
       ["scratch", "t3code · laptop · /work/scratch"],
       ["worktree", "t3code · laptop · /work/worktree"],
     ]);
+  });
+});
+
+describe("issueProjectRowFilter", () => {
+  const env = EnvironmentId.make("env");
+  const [a, b, c] = ["a", "b", "c"].map((id) => ({ id: ProjectId.make(id), environmentId: env }));
+  const projects = [a!, b!, c!];
+
+  it("is active only when every other project is hidden", () => {
+    expect(issueProjectRowFilter(projects, undefined, a!.id, env)?.active).toBe(false);
+    expect(
+      issueProjectRowFilter(
+        projects,
+        [
+          [env, b!.id],
+          [env, c!.id],
+        ],
+        a!.id,
+        env,
+      )?.active,
+    ).toBe(true);
+    expect(issueProjectRowFilter(projects, [[env, b!.id]], a!.id, env)?.active).toBe(false);
+  });
+
+  it("offers nothing when the row's project is the only one", () => {
+    expect(issueProjectRowFilter([a!], undefined, a!.id, env)).toBeUndefined();
   });
 });

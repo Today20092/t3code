@@ -263,7 +263,14 @@ describe("changing a menu filter after typing its qualifier", () => {
 
   it("replaces or clears a typed draft qualifier and keeps the rest of the query", () => {
     expect(
-      applyPullRequestFilterChange('draft:false fix label:"needs design"', {}, { draft: "only" }),
+      applyPullRequestFilterChange(
+        'draft:false fix label:"needs design"',
+        {},
+        {
+          draft: "only",
+          labels: [["needs design"]],
+        },
+      ),
     ).toEqual({ query: 'fix label:"needs design"', filters: { draft: "only" } });
     expect(
       applyPullRequestFilterChange('draft:true "draft:false" fix', { draft: "only" }, {}),
@@ -281,6 +288,26 @@ describe("changing a menu filter after typing its qualifier", () => {
         { draft: "hide", checks: "passing" },
       ),
     ).toEqual({ query: "draft:false fix", filters: { draft: "only", checks: "passing" } });
+  });
+
+  it("keeps OR label groups in the query when labels change", () => {
+    expect(
+      applyPullRequestFilterChange(
+        'fix label:bug,"needs design" label:ready',
+        {},
+        { labels: [["bug", "needs design"]] },
+      ),
+    ).toEqual({ query: 'fix label:bug,"needs design"', filters: {} });
+    expect(
+      applyPullRequestFilterChange(
+        "label:bug,ui label:ready",
+        {},
+        { labels: [["bug"], ["ready"]] },
+      ),
+    ).toEqual({ query: "", filters: { labels: [["bug"], ["ready"]] } });
+    expect(
+      applyPullRequestFilterChange("label:bug,ui", {}, { labels: [["bug", "ui"], ['a" b']] }),
+    ).toEqual({ query: "label:bug,ui", filters: { labels: [['a" b']] } });
   });
 
   it("replaces or clears a typed checks or status qualifier", () => {
@@ -309,11 +336,27 @@ describe("changing a menu filter after typing its qualifier", () => {
 
   it("keeps text the tokenizer skips, like an unclosed quote, when it strips a qualifier", () => {
     expect(
-      applyPullRequestFilterChange('checks:passing "size:XL', {}, { checks: "failing" }).query,
+      applyPullRequestFilterChange(
+        'checks:passing "size:XL',
+        {},
+        {
+          ...parsePullRequestQuery('"size:XL').filters,
+          checks: "failing",
+        },
+      ).query,
     ).toBe('"size:XL');
     expect(
       applyPullRequestFilterChange("fix  review:approved   wip", {}, { review: "none" }).query,
     ).toBe("fix  wip");
+    const withRowLabel = applyPullRequestFilterChange(
+      'label:bug,"needs design" "unfinished',
+      {},
+      { labels: [["bug", "needs design"], ["ready"]] },
+    );
+    expect(withRowLabel.query).toBe('label:bug,"needs design" "unfinished');
+    expect(parsePullRequestQuery(withRowLabel.query).filters.labels).toEqual([
+      ["bug", "needs design"],
+    ]);
   });
 
   it("shows typed qualifiers in place of the stored menu values", () => {
@@ -327,7 +370,7 @@ describe("changing a menu filter after typing its qualifier", () => {
       checks: "passing",
       review: "none",
       draft: "hide",
-      labels: [["wip"]],
+      labels: [["wip"], ["bug"]],
     });
     for (const query of ["author:@me", "author:ME", "author:me author:@me"]) {
       expect(pullRequestMenuFilters(parsePullRequestQuery(query).filters, {}).author).toBe("me");
@@ -335,6 +378,19 @@ describe("changing a menu filter after typing its qualifier", () => {
     expect(pullRequestMenuFilters(parsePullRequestQuery("author:OctoCat").filters, {}).author).toBe(
       "OctoCat",
     );
+  });
+
+  it("moves typed labels into the menu when one is removed, without duplicating the rest", () => {
+    expect(
+      applyPullRequestFilterChange(
+        "label:bug label:ui author:Ana fix",
+        { labels: [["wip"]] },
+        {
+          author: "ana",
+          labels: [["ui"]],
+        },
+      ),
+    ).toEqual({ query: "author:Ana fix", filters: { labels: [["ui"]] } });
   });
 });
 
