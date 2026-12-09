@@ -34,6 +34,7 @@ import {
   type ThreadTools,
   waitForRun,
 } from "./thread.ts";
+import { projectCommand } from "./project.ts";
 
 vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../auth/EnvironmentAuth.ts")>();
@@ -138,6 +139,120 @@ it.effect("list includes delegated threads across pages and still leaves out sub
       listed.map((entry) => entry.threadId),
       ["root", "delegated"],
     );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
+it.effect("project list and thread list --all-projects reach every project in one command", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-all-projects-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const projects = [
+      { id: ProjectId.make("project-a"), title: "Alpha", workspaceRoot: path.join(baseDir, "a") },
+      {
+        id: ProjectId.make("project-b"),
+        title: "Beta",
+        workspaceRoot: path.join(baseDir, "b"),
+        archivedAt: "2026-02-01T00:00:00.000Z",
+      },
+    ];
+    const thread = (id: string, projectId: ProjectId) => ({
+      threadId: id,
+      projectId,
+      title: `Thread ${id}`,
+      createdBy: "user",
+      creationSource: "web",
+      status: "running",
+      latestRunId: null,
+      providerInstanceId: "codex",
+      model: "test",
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      linkedPullRequest: null,
+      settled: false,
+      settledAt: null,
+      snoozed: false,
+      snoozedUntil: null,
+      parentThreadId: null,
+      relationshipToParent: null,
+      itemCount: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const listCalls: Array<Record<string, unknown>> = [];
+    using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool, args) => {
+          if (tool === "t3_project_list")
+            return Effect.succeed({ structuredContent: { projects, nextCursor: null } });
+          if (tool === "t3_thread_list") {
+            listCalls.push(args);
+            return Effect.succeed({
+              structuredContent: {
+                projectId: null,
+                currentThreadId: null,
+                threads: [thread("one", projects[0]!.id), thread("two", projects[1]!.id)],
+                nextCursor: null,
+                total: 2,
+              },
+            });
+          }
+          return Effect.die(`unexpected ${tool} call`);
+        },
+      }),
+    );
+
+    yield* Command.runWith(projectCommand, { version: "0.0.0" })([
+      "list",
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [
+      { ...projects[0], archivedAt: null },
+      projects[1],
+    ]);
+
+    const bothScopes = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "list",
+      "--all-projects",
+      "--project",
+      "project-a",
+      "--base-dir",
+      baseDir,
+    ]).pipe(Effect.flip);
+    assert.strictEqual(bothScopes._tag, "ThreadUsageError");
+
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "list",
+      "--all-projects",
+      "--base-dir",
+      baseDir,
+    ]);
+    assert.strictEqual(listCalls.length, 1);
+    assert.strictEqual(listCalls[0]?.allProjects, true);
+    assert.strictEqual(listCalls[0]?.projectId, undefined);
+    assert.deepStrictEqual((yield* TestConsole.logLines).slice(-2), [
+      "one  running      Thread one  [Alpha]",
+      "two  running      Thread two  [Beta]",
+    ]);
   }).pipe(
     Effect.scoped,
     Effect.provide(

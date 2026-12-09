@@ -181,7 +181,12 @@ const decodeToolResult = Schema.decodeUnknownEffect(ToolResult);
 
 const ProjectListResult = Schema.Struct({
   projects: Schema.Array(
-    Schema.Struct({ id: ProjectId, title: Schema.String, workspaceRoot: Schema.String }),
+    Schema.Struct({
+      id: ProjectId,
+      title: Schema.String,
+      workspaceRoot: Schema.String,
+      archivedAt: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
   ),
   nextCursor: Schema.NullOr(Schema.Int),
 });
@@ -312,7 +317,9 @@ const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (argum
   return text;
 });
 
-const listAllProjects = Effect.fn("cli.thread.listAllProjects")(function* (tools: ThreadTools) {
+export const listAllProjects = Effect.fn("cli.thread.listAllProjects")(function* (
+  tools: ThreadTools,
+) {
   const projects: Array<(typeof ProjectListResult.Type)["projects"][number]> = [];
   let cursor: number | null = 0;
   while (cursor !== null) {
@@ -969,20 +976,31 @@ const threadListCommand = Command.make("list", {
     Flag.withDescription("Project id or a path inside the project. Defaults to this directory."),
     Flag.withDefault("."),
   ),
+  allProjects: Flag.Boolean("all-projects").pipe(
+    Flag.withDescription("List threads from every project instead of one."),
+    Flag.withDefault(false),
+  ),
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("List a project's threads, newest first."),
+  Command.withDescription("List a project's threads, or every project's, newest first."),
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
       Effect.fn("cli.thread.list")(function* (tools) {
-        const project = yield* resolveProject(tools, flags.project);
+        if (flags.allProjects && flags.project !== ".") {
+          return yield* new ThreadUsageError({
+            detail: "Use --project or --all-projects, not both.",
+          });
+        }
+        const scope = flags.allProjects
+          ? { allProjects: true }
+          : { projectId: (yield* resolveProject(tools, flags.project)).id };
         const threads: Array<OrchestratorMcpThreadListItem> = [];
         let cursor: number | null = 0;
         while (cursor !== null) {
           const page: OrchestratorMcpThreadListResult = yield* tools.call(
             "t3_thread_list",
-            { projectId: project.id, includeSubagents: true, limit: 100, cursor },
+            { ...scope, includeSubagents: true, limit: 100, cursor },
             OrchestratorMcpThreadListResult,
           );
           threads.push(
@@ -993,8 +1011,17 @@ const threadListCommand = Command.make("list", {
         if (flags.json) {
           return yield* printJson(threads);
         }
+        // Across projects, each line also names its project.
+        const projectTitles = flags.allProjects
+          ? new Map((yield* listAllProjects(tools)).map((project) => [project.id, project.title]))
+          : undefined;
         for (const thread of threads) {
-          yield* Console.log(`${thread.threadId}  ${thread.status.padEnd(11)}  ${thread.title}`);
+          const project = projectTitles
+            ? `  [${projectTitles.get(thread.projectId) ?? thread.projectId}]`
+            : "";
+          yield* Console.log(
+            `${thread.threadId}  ${thread.status.padEnd(11)}  ${thread.title}${project}`,
+          );
         }
       }),
     ).pipe(reportThreadErrors),

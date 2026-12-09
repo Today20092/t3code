@@ -49,7 +49,10 @@ id=$(t3 thread start . "Find why the tests are slow")
 t3 thread send "$id" "Now fix it" --wait
 t3 thread show "$id"
 t3 thread list
+t3 thread list --all-projects --json
+t3 project list --json
 ```
 
+- `t3 thread list` covers the project in the current directory, or `--project <id or path>`. Add `--all-projects` for every project. `t3 project list` prints each project's id, title and folder.
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
