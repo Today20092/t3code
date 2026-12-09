@@ -181,7 +181,12 @@ const decodeToolResult = Schema.decodeUnknownEffect(ToolResult);
 
 const ProjectListResult = Schema.Struct({
   projects: Schema.Array(
-    Schema.Struct({ id: ProjectId, title: Schema.String, workspaceRoot: Schema.String }),
+    Schema.Struct({
+      id: ProjectId,
+      title: Schema.String,
+      workspaceRoot: Schema.String,
+      archivedAt: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
   ),
   nextCursor: Schema.NullOr(Schema.Int),
 });
@@ -982,6 +987,11 @@ const threadListCommand = Command.make("list", {
     withThreadTools(
       flags,
       Effect.fn("cli.thread.list")(function* (tools) {
+        if (flags.allProjects && flags.project !== ".") {
+          return yield* new ThreadUsageError({
+            detail: "Use --project or --all-projects, not both.",
+          });
+        }
         const scope = flags.allProjects
           ? { allProjects: true }
           : { projectId: (yield* resolveProject(tools, flags.project)).id };

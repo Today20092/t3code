@@ -166,7 +166,12 @@ it.effect("project list and thread list --all-projects reach every project in on
     });
     const projects = [
       { id: ProjectId.make("project-a"), title: "Alpha", workspaceRoot: path.join(baseDir, "a") },
-      { id: ProjectId.make("project-b"), title: "Beta", workspaceRoot: path.join(baseDir, "b") },
+      {
+        id: ProjectId.make("project-b"),
+        title: "Beta",
+        workspaceRoot: path.join(baseDir, "b"),
+        archivedAt: "2026-02-01T00:00:00.000Z",
+      },
     ];
     const thread = (id: string, projectId: ProjectId) => ({
       threadId: id,
@@ -220,7 +225,20 @@ it.effect("project list and thread list --all-projects reach every project in on
       "--base-dir",
       baseDir,
     ]);
-    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), projects);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [
+      { ...projects[0], archivedAt: null },
+      projects[1],
+    ]);
+
+    const bothScopes = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "list",
+      "--all-projects",
+      "--project",
+      "project-a",
+      "--base-dir",
+      baseDir,
+    ]).pipe(Effect.flip);
+    assert.strictEqual(bothScopes._tag, "ThreadUsageError");
 
     yield* Command.runWith(threadCommand, { version: "0.0.0" })([
       "list",

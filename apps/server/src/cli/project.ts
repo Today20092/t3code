@@ -658,10 +658,16 @@ const projectListCommand = Command.make("list", {
     withThreadTools(
       flags,
       Effect.fn("cli.project.list")(function* (tools) {
-        const projects = yield* listAllProjects(tools);
+        const projects = (yield* listAllProjects(tools)).map((project) => ({
+          ...project,
+          archivedAt: project.archivedAt ?? null,
+        }));
         if (flags.json) return yield* printJson(projects);
         for (const project of projects) {
-          yield* Console.log(`${project.id}  ${project.title}  ${project.workspaceRoot}`);
+          const archived = project.archivedAt === null ? "" : "  (archived)";
+          yield* Console.log(
+            `${project.id}  ${project.title}  ${project.workspaceRoot}${archived}`,
+          );
         }
       }),
     ).pipe(reportThreadErrors),
